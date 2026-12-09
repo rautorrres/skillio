@@ -1,0 +1,44 @@
+{
+  "label": "v0.3.0-bench2",
+  "nCourses": 20000,
+  "node": "v22.23.5",
+  "duration": 8,
+  "scenarios": {
+    "S1_catalogo_filtrado": {
+      "rps": 475,
+      "p50": 105,
+      "p97_5": 140,
+      "p99": 150,
+      "max": 1398,
+      "errors": 0,
+      "bytesPerSec": 33135616
+    },
+    "S2_catalogo_busqueda": {
+      "rps": 519,
+      "p50": 95,
+      "p97_5": 141,
+      "p99": 147,
+      "max": 1341,
+      "errors": 0,
+      "bytesPerSec": 615568
+    },
+    "S3_catalogo_bajo_logins": {
+      "rps": 132,
+      "p50": 89,
+      "p97_5": 1368,
+      "p99": 1368,
+      "max": 1508,
+      "errors": 0,
+      "bytesPerSec": 9206491
+    },
+    "S3_logins": {
+      "rps": 3,
+      "p50": 1356,
+      "p97_5": 4247,
+      "p99": 4247,
+      "max": 4247,
+      "errors": 0,
+      "bytesPerSec": 3387
+    }
+  }
+}

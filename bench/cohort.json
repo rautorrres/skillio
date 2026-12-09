@@ -1,0 +1,63 @@
+{
+  "parametros": {
+    "visitantesRegistrados": 600,
+    "pInicia": 0.22,
+    "pMensual": 0.7,
+    "pAprobado": 0.88,
+    "pFalloPersistente": 0.12,
+    "pFalloTransitorio": 0.1,
+    "ciclos": 3
+  },
+  "serie": [
+    {
+      "etiqueta": "Mes 0 (alta)",
+      "conversionPct": 21.5,
+      "churnPct": 0,
+      "activeSubscriptions": 129,
+      "students": 600,
+      "orders": 146,
+      "paidOrders": 129,
+      "orderToPaidPct": 88.4,
+      "mrrClp": 1217045,
+      "arpuClp": 9434
+    },
+    {
+      "etiqueta": "Mes 1",
+      "conversionPct": 21.3,
+      "churnPct": 0.8,
+      "activeSubscriptions": 128,
+      "students": 600,
+      "orders": 146,
+      "paidOrders": 129,
+      "orderToPaidPct": 88.4,
+      "mrrClp": 1207055,
+      "arpuClp": 9430
+    },
+    {
+      "etiqueta": "Mes 2",
+      "conversionPct": 20.7,
+      "churnPct": 3.9,
+      "activeSubscriptions": 124,
+      "students": 600,
+      "orders": 146,
+      "paidOrders": 129,
+      "orderToPaidPct": 88.4,
+      "mrrClp": 1167095,
+      "arpuClp": 9412
+    },
+    {
+      "etiqueta": "Mes 3",
+      "conversionPct": 20.3,
+      "churnPct": 5.4,
+      "activeSubscriptions": 122,
+      "students": 600,
+      "orders": 146,
+      "paidOrders": 129,
+      "orderToPaidPct": 88.4,
+      "mrrClp": 1147115,
+      "arpuClp": 9403
+    }
+  ],
+  "semilla": 20261128,
+  "nota": "Datos simulados; no representan usuarios reales."
+}

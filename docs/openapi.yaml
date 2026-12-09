@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: Skillio API
+  version: 0.4.1
+  description: >-
+    API REST de Skillio (microcursos y mentorías por suscripción). Prototipo académico UNIACC.
+    Autenticación con JWT HS256 (15 min). Pagos con pasarela simulada y webhook firmado HMAC-SHA256.
+servers:
+  - url: http://localhost:3000
+    description: Local
+tags:
+  - { name: Operación }
+  - { name: Autenticación }
+  - { name: Catálogo }
+  - { name: Pedidos y pagos }
+  - { name: Administración }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  schemas:
+    Error:
+      type: object
+      properties: { error: { type: string } }
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 10 }
+    Course:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        area: { type: string }
+        level: { type: string, enum: [basico, intermedio, avanzado] }
+    NewCourse:
+      type: object
+      required: [title, area, level]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 119 }
+        area: { type: string, minLength: 3, maxLength: 119 }
+        level: { type: string, enum: [basico, intermedio, avanzado] }
+    Plan:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        price_clp: { type: integer }
+        period_days: { type: integer }
+    Order:
+      type: object
+      properties:
+        id: { type: integer }
+        user_id: { type: integer }
+        plan_id: { type: string }
+        amount_clp: { type: integer }
+        status: { type: string, enum: [pending, paid, failed, refunded] }
+    Metrics:
+      type: object
+      properties:
+        conversionPct: { type: number }
+        churnPct: { type: number }
+        activeSubscriptions: { type: integer }
+        students: { type: integer }
+        orders: { type: integer }
+        paidOrders: { type: integer }
+        orderToPaidPct: { type: number }
+        mrrClp: { type: integer }
+        arpuClp: { type: integer }
+  responses:
+    Unauthorized: { description: 'Token ausente, inválido o vencido', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: Rol insuficiente, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    TooMany: { description: Límite de solicitudes superado, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+paths:
+  /health:
+    get: { tags: [Operación], summary: Liveness, responses: { '200': { description: OK } } }
+  /ready:
+    get: { tags: [Operación], summary: Readiness (verifica la base de datos), responses: { '200': { description: Lista }, '503': { description: No lista } } }
+  /api/auth/register:
+    post:
+      tags: [Autenticación]
+      summary: Registro de estudiante (el rol nunca lo define el cliente)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } } }
+      responses:
+        '201': { description: Creado }
+        '400': { description: Datos inválidos }
+        '409': { description: Correo ya registrado }
+  /api/auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Inicio de sesión (limitado por IP)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Credentials' } } } }
+      responses:
+        '200': { description: Token JWT, content: { application/json: { schema: { type: object, properties: { token: { type: string }, expiresInSec: { type: integer, example: 900 } } } } } }
+        '401': { description: Credenciales inválidas }
+        '429': { $ref: '#/components/responses/TooMany' }
+  /api/courses:
+    get:
+      tags: [Catálogo]
+      summary: Catálogo paginado con filtros y búsqueda de texto
+      description: Respuesta cacheable (Cache-Control 60 s). Cabecera X-Total-Count con el total; X-Cache indica HIT/MISS del caché interno.
+      parameters:
+        - { name: area, in: query, schema: { type: string } }
+        - { name: level, in: query, schema: { type: string, enum: [basico, intermedio, avanzado] } }
+        - { name: q, in: query, description: Texto a buscar en el título (subcadena), schema: { type: string, maxLength: 50 } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Página de cursos
+          headers:
+            X-Total-Count: { schema: { type: integer } }
+            X-Cache: { schema: { type: string, enum: [HIT, MISS] } }
+          content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Course' } } } }
+    post:
+      tags: [Catálogo]
+      summary: Crear curso (mentor o admin)
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/NewCourse' } } } }
+      responses:
+        '201': { description: Creado }
+        '400': { description: Datos inválidos }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/plans:
+    get: { tags: [Pedidos y pagos], summary: Planes disponibles, responses: { '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Plan' } } } } } } }
+  /api/orders:
+    post:
+      tags: [Pedidos y pagos]
+      summary: Crear pedido (el monto sale de la base de datos)
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [planId], properties: { planId: { type: string } } } } } }
+      responses:
+        '201': { description: Pedido creado con URL de pago simulada }
+        '400': { description: Plan inválido o gratuito }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/orders/{id}:
+    get:
+      tags: [Pedidos y pagos]
+      summary: Ver un pedido (solo el dueño o un admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '404': { description: No encontrado (también si pertenece a otro usuario) }
+  /api/orders/{id}/refund:
+    post:
+      tags: [Pedidos y pagos]
+      summary: Reembolsar un pedido pagado (admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses: { '200': { description: Reembolsado }, '409': { description: El pedido no está pagado }, '403': { $ref: '#/components/responses/Forbidden' } }
+  /api/me/subscription:
+    get: { tags: [Pedidos y pagos], summary: Suscripción vigente del usuario, security: [{ bearerAuth: [] }], responses: { '200': { description: OK }, '401': { $ref: '#/components/responses/Unauthorized' } } }
+  /api/webhooks/payments:
+    post:
+      tags: [Pedidos y pagos]
+      summary: Webhook de la pasarela (firma HMAC-SHA256, anti-replay e idempotencia)
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses: { '200': { description: Procesado o duplicado ignorado }, '400': { description: Firma o marca de tiempo inválida } }
+  /api/internal/renewals/run:
+    post:
+      tags: [Administración]
+      summary: Ejecutar cobros recurrentes con reintentos (admin)
+      security: [{ bearerAuth: [] }]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { daysAhead: { type: integer } } } } } }
+      responses: { '200': { description: Resultado por suscripción } }
+  /api/admin/metrics:
+    get:
+      tags: [Administración]
+      summary: Métricas de negocio (conversión, churn, MRR, ARPU, embudo)
+      security: [{ bearerAuth: [] }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Metrics' } } } }, '403': { $ref: '#/components/responses/Forbidden' } }

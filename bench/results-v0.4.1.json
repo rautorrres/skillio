@@ -1,0 +1,44 @@
+{
+  "label": "v0.4.0",
+  "nCourses": 20000,
+  "node": "v22.23.5",
+  "duration": 8,
+  "scenarios": {
+    "S1_catalogo_filtrado": {
+      "rps": 6347,
+      "p50": 6,
+      "p97_5": 16,
+      "p99": 19,
+      "max": 218,
+      "errors": 0,
+      "bytesPerSec": 17272320
+    },
+    "S2_catalogo_busqueda": {
+      "rps": 741,
+      "p50": 65,
+      "p97_5": 96,
+      "p99": 102,
+      "max": 941,
+      "errors": 0,
+      "bytesPerSec": 950208
+    },
+    "S3_catalogo_bajo_logins": {
+      "rps": 2085,
+      "p50": 22,
+      "p97_5": 52,
+      "p99": 61,
+      "max": 158,
+      "errors": 0,
+      "bytesPerSec": 5671936
+    },
+    "S3_logins": {
+      "rps": 6,
+      "p50": 631,
+      "p97_5": 839,
+      "p99": 850,
+      "max": 850,
+      "errors": 0,
+      "bytesPerSec": 7424
+    }
+  }
+}
