@@ -53,7 +53,7 @@ jobs:
           DB_FILE=:memory: PORT=3000 JWT_SECRET=ci-secret-ci-secret WEBHOOK_SECRET=ci-webhook node src/server.js &
           for i in $(seq 1 30); do curl -fs localhost:3000/health && break; sleep 1; done
       - name: ZAP baseline scan
-        uses: zaproxy/action-baseline@v0.12.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           target: "http://localhost:3000/api/courses"
           fail_action: false
