@@ -1,0 +1,140 @@
+name: CI/CD Skillio
+
+on:
+  push: { branches: [main] }
+  pull_request: { branches: [main] }
+  workflow_dispatch:
+    inputs:
+      promote:
+        description: "Promover a producción (requiere aprobación del entorno)"
+        type: boolean
+        default: false
+      image_sha:
+        description: "SHA de la imagen a promover o a la que volver (rollback). Vacío = el commit actual"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Lint · SAST · Auditoría · Pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Lint + SAST (eslint-plugin-security)
+        run: npm run lint
+      - name: Auditoría de dependencias
+        run: npm run audit:prod
+      - name: Pruebas automatizadas
+        run: npm test
+      - name: Humo + DAST-lite
+        run: bash scripts/smoke.sh
+
+  dast-zap:
+    name: DAST OWASP ZAP (baseline)
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Levantar la API
+        run: |
+          DB_FILE=:memory: PORT=3000 JWT_SECRET=ci-secret-ci-secret WEBHOOK_SECRET=ci-webhook node src/server.js &
+          for i in $(seq 1 30); do curl -fs localhost:3000/health && break; sleep 1; done
+      - name: ZAP baseline scan
+        uses: zaproxy/action-baseline@v0.12.0
+        with:
+          target: "http://localhost:3000/api/courses"
+          fail_action: false
+          allow_issue_writing: false
+
+  build-image:
+    name: Imagen Docker
+    needs: build-test
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nombre de imagen en minúsculas (GHCR lo exige)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/skillio" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.ref == 'refs/heads/main' }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+
+  deploy-staging:
+    name: Despliegue a staging + humo
+    if: github.ref == 'refs/heads/main'
+    needs: [dast-zap, build-image]
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desplegar en Render (deploy hook + imagen del SHA)
+        env:
+          # Secreto del entorno "staging": URL del deploy hook del servicio en Render
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "Sin secreto RENDER_DEPLOY_HOOK_URL: se omite el despliegue (configurarlo en el entorno)."; exit 0
+          fi
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/skillio:${{ github.sha }}"
+          IMG_ENC=$(printf '%s' "$IMAGE" | jq -sRr @uri)
+          curl -fsS -X POST "${RENDER_DEPLOY_HOOK_URL}&imgURL=${IMG_ENC}"
+          echo "Despliegue solicitado: $IMAGE"
+      - name: Esperar a que el servicio responda
+        if: vars.STAGING_URL != ''
+        run: |
+          for i in $(seq 1 40); do curl -fs "${{ vars.STAGING_URL }}/health" >/dev/null && exit 0; sleep 6; done
+          echo "El servicio no respondió a tiempo"; exit 1
+      - name: Humo contra staging
+        if: vars.STAGING_URL != ''
+        env:
+          BASE_URL: ${{ vars.STAGING_URL }}
+        run: bash scripts/smoke.sh
+
+  promote-production:
+    name: Promoción a producción (manual, con aprobación)
+    if: github.ref == 'refs/heads/main' && inputs.promote == true
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    environment: production        # reviewers requeridos en Settings → Environments
+    steps:
+      - name: Desplegar en Render (SHA indicado o el actual)
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "Sin secreto RENDER_DEPLOY_HOOK_URL: se omite el despliegue (configurarlo en el entorno)."; exit 0
+          fi
+          SHA="${{ inputs.image_sha || github.sha }}"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/skillio:${SHA}"
+          IMG_ENC=$(printf '%s' "$IMAGE" | jq -sRr @uri)
+          curl -fsS -X POST "${RENDER_DEPLOY_HOOK_URL}&imgURL=${IMG_ENC}"
+          echo "Producción -> $IMAGE (rollback: ejecutar de nuevo con image_sha de la versión sana)"
+      - name: Humo contra producción
+        if: vars.PRODUCTION_URL != ''
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          for i in $(seq 1 40); do curl -fs "$BASE_URL/health" >/dev/null && break; sleep 6; done
+          bash scripts/smoke.sh
